@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fab 设备自动化 · 2.5D/3D 数字孪生寻址与监控大屏</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23091426'/%3E%3Cpath d='M16 4L6 10v12l10 6 10-6V10L16 4z' fill='none' stroke='%2338bdf8' stroke-width='2.2'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%232dd4bf'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 3D WebGL Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Top Big-Screen HUD -->
+  <header class="hud-top">
+    <div class="hud-row-primary">
+      <div class="brand-block">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z" stroke="#38bdf8" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M3 7l9 5 9-5M12 12v10" stroke="#2dd4bf" stroke-width="1.6"/>
+            <circle cx="12" cy="12" r="2.2" fill="#fbbf24"/>
+          </svg>
+        </div>
+        <div class="brand-title-wrap">
+          <h1>FAB 设备自动化 · 2.5D/3D 数字孪生寻址大屏</h1>
+          <div class="brand-subtitle">
+            <span>核显零 GPU 极速渲染 · 平面底图秒升 3D</span>
+            <span class="security-pill" title="所有底图与现场照片均在浏览器内存本地加载，零外部上传">🔒 纯浏览器本地加载 · 图片不出本机</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="kpi-strip" id="kpi-strip">
+        <div class="kpi-card active" data-kpi-filter="all" title="点击显示全部电脑">
+          <span class="kpi-label">电脑总数</span>
+          <span class="kpi-value" id="kpi-total">0</span>
+        </div>
+        <div class="kpi-card kpi-online" data-kpi-filter="all" title="实时在线率">
+          <span class="kpi-label">在线率</span>
+          <span class="kpi-value" id="kpi-online-rate">0%</span>
+        </div>
+        <div class="kpi-card kpi-opi" data-kpi-filter="opi" title="筛选 OPI 操作员终端">
+          <span class="kpi-label">OPI 电脑</span>
+          <span class="kpi-value" id="kpi-opi">0</span>
+        </div>
+        <div class="kpi-card kpi-sensor" data-kpi-filter="sensor" title="筛选 Sensor 采集工控机">
+          <span class="kpi-label">Sensor 电脑</span>
+          <span class="kpi-value" id="kpi-sensor">0</span>
+        </div>
+        <div class="kpi-card kpi-rack" data-kpi-filter="rack" title="筛选 货架 / Stocker 电脑">
+          <span class="kpi-label">货架电脑</span>
+          <span class="kpi-value" id="kpi-rack">0</span>
+        </div>
+        <div class="kpi-card kpi-alarm" id="kpi-alarm-card" data-kpi-filter="abnormal" title="点击仅看异常与告警设备">
+          <span class="kpi-label">异常 / 告警</span>
+          <span class="kpi-value" id="kpi-alarm">0</span>
+        </div>
+      </div>
+
+      <!-- Sub-Second Search -->
+      <div class="search-wrap" id="search-wrap">
+        <div class="search-input-box">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" stroke-width="2.2">
+            <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>
+          </svg>
+          <input type="text" id="search-input" placeholder="秒级寻址：Hostname / IP / Bay / 柱位..." autocomplete="off" />
+          <button class="search-clear-btn" id="search-clear-btn" title="清空搜索">✕</button>
+        </div>
+        <div class="search-dropdown" id="search-dropdown"></div>
+      </div>
+    </div>
+
+    <!-- Secondary Action Toolbar -->
+    <div class="hud-row-toolbar">
+      <!-- Type & Status Filter -->
+      <div class="toolbar-group" id="filter-group">
+        <button class="btn active" data-filter="all">全部</button>
+        <button class="btn" data-filter="opi"><span class="dot dot-opi"></span>OPI 电脑</button>
+        <button class="btn" data-filter="sensor"><span class="dot dot-sensor"></span>Sensor 电脑</button>
+        <button class="btn" data-filter="rack"><span class="dot dot-rack"></span>货架电脑</button>
+        <button class="btn" data-filter="abnormal"><span class="dot dot-alarm"></span>仅看异常</button>
+      </div>
+
+      <!-- Camera View Presets -->
+      <div class="toolbar-group">
+        <button class="btn active" id="btn-view-25d" title="2.5D 沙盘斜视 48°">🧭 2.5D 沙盘</button>
+        <button class="btn" id="btn-view-2d" title="2D 正顶视平面">🗺️ 2D 顶视</button>
+        <button class="btn" id="btn-view-reset" title="重置全局视角与筛选">⟲ 全局复位</button>
+        <button class="btn active" id="btn-toggle-labels" title="开关设备悬浮微标签">🏷️ 标签</button>
+      </div>
+
+      <!-- Floorplan Local Loader + Dark Tech Filter -->
+      <div class="toolbar-group">
+        <button class="btn btn-outline" id="btn-load-map" title="纯浏览器本地加载 PNG/JPG/WEBP/SVG，不上传至任何服务器">🖼️ 更换本地 Fab 底图</button>
+        <input type="file" id="input-map-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden />
+        <button class="btn active" id="btn-dark-filter" title="将白底平面图智能反相为深海蓝大屏科技底图">🌙 暗黑科技滤镜</button>
+      </div>
+
+      <!-- Simulation & Edit Mode -->
+      <div class="toolbar-group">
+        <button class="btn btn-sim active" id="btn-sim-toggle" title="实时波动性能与传感器趋势曲线">⚡ 实时波动: 开</button>
+        <button class="btn btn-outline" id="btn-drill-fault" title="一键触发/恢复随机故障演练，演示 Bay 级联动红光告警">🚨 故障演练</button>
+        <button class="btn btn-edit" id="btn-edit-mode" title="开启后可在底图点击新增点位、拖拽移动或导出 JSON 台账">✏️ 编辑 / 打点模式</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Left Dock: Bay Quick Nav & Active Alarms -->
+  <aside class="hud-left" id="hud-left">
+    <div class="panel-box bay-panel">
+      <div class="panel-header">
+        <span class="panel-title">📍 Bay 分区热区导航</span>
+        <button class="panel-icon-btn" id="btn-collapse-left" title="收起侧栏">◀</button>
+      </div>
+      <div class="bay-list" id="bay-list"></div>
+    </div>
+
+    <div class="panel-box alarm-panel">
+      <div class="panel-header">
+        <span class="panel-title">🔔 实时异常告警队列</span>
+        <span id="alarm-count-pill" style="font-family:var(--font-mono);font-size:11px;color:#fca5a5;">0</span>
+      </div>
+      <div class="alarm-list" id="alarm-list"></div>
+    </div>
+  </aside>
+  <button class="sidebar-toggle-btn" id="btn-expand-left" title="展开 Bay 导航栏">▶</button>
+
+  <!-- Right Device Detail & Telemetry Drawer -->
+  <aside class="detail-drawer" id="detail-drawer">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-host" id="drawer-host">FAB2-SEN-B03-02</div>
+        <div class="drawer-tags" id="drawer-tags"></div>
+      </div>
+      <div class="drawer-actions">
+        <button class="panel-icon-btn" id="btn-drawer-focus" title="镜头聚焦">🎯</button>
+        <button class="panel-icon-btn" id="btn-drawer-edit" title="编辑此设备">✏️</button>
+        <button class="panel-icon-btn" id="btn-drawer-close" title="关闭详情">✕</button>
+      </div>
+    </div>
+
+    <div class="drawer-body">
+      <!-- Alarm Banner if abnormal -->
+      <div id="drawer-alarm-box" style="display:none;padding:8px 10px;border-radius:8px;background:rgba(127,29,29,0.55);border:1px solid rgba(239,68,68,0.6);color:#fecaca;font-size:11.5px;line-height:1.45;"></div>
+
+      <!-- Physical Addressing Card -->
+      <section class="drawer-section">
+        <div class="section-title">
+          <span>📌 物理寻址卡（非机台内部 · 通道/柱位/货架定位）</span>
+        </div>
+        <div class="location-callout" id="drawer-location">—</div>
+        <div class="info-grid">
+          <div class="info-cell"><span class="info-k">所属区域</span><span class="info-v" id="drawer-bay">—</span></div>
+          <div class="info-cell"><span class="info-k">安装层高</span><span class="info-v" id="drawer-layer">—</span></div>
+          <div class="info-cell"><span class="info-k">IP 地址</span><span class="info-v" id="drawer-ip">—</span></div>
+          <div class="info-cell"><span class="info-k">MAC 地址</span><span class="info-v" id="drawer-mac">—</span></div>
+          <div class="info-cell"><span class="info-k">操作系统</span><span class="info-v" id="drawer-os">—</span></div>
+          <div class="info-cell"><span class="info-k">负责人</span><span class="info-v" id="drawer-owner">—</span></div>
+          <div class="info-cell"><span class="info-k">归一化坐标 (u, v)</span><span class="info-v" id="drawer-uv">—</span></div>
+          <div class="info-cell"><span class="info-k">资产类型</span><span class="info-v" id="drawer-type-text">—</span></div>
+        </div>
+
+        <!-- Site Installation Schematic / Local Photo -->
+        <div class="site-photo-wrap">
+          <div class="site-photo-canvas" id="site-photo-canvas"></div>
+          <div class="site-photo-bar">
+            <span>现场安装位置示意（仅本地加载）</span>
+            <button class="btn btn-outline" id="btn-upload-site-photo" style="height:22px;padding:0 8px;font-size:11px;">📷 替换现场实拍图</button>
+            <input type="file" id="input-site-photo" accept="image/*" hidden />
+          </div>
+        </div>
+      </section>
+
+      <!-- PC Performance Panel -->
+      <section class="drawer-section">
+        <div class="section-title">
+          <span>💻 电脑 Performance 实时遥测</span>
+          <span id="drawer-perf-badge" style="font-size:10.5px;color:#86efac;">健康</span>
+        </div>
+        <div class="perf-list" id="drawer-perf-bars"></div>
+        <div class="perf-metrics-mini">
+          <div class="mini-stat">
+            <div class="mini-stat-label">网络延迟 (ICMP)</div>
+            <div class="mini-stat-val" id="drawer-latency">—</div>
+          </div>
+          <div class="mini-stat">
+            <div class="mini-stat-label">连续运行时长 (Uptime)</div>
+            <div class="mini-stat-val" id="drawer-uptime">—</div>
+          </div>
+        </div>
+        <div class="daemon-list" id="drawer-daemons"></div>
+      </section>
+
+      <!-- Real-Time Sensor Trend Chart -->
+      <section class="drawer-section">
+        <div class="section-title">
+          <span id="drawer-sensor-title">📈 实时 Sensor 趋势图（近 30 采样点）</span>
+          <span id="drawer-sensor-state" style="font-size:10.5px;">正常</span>
+        </div>
+        <div class="sensor-header-readout">
+          <span class="sensor-val-big" id="drawer-sensor-current">—</span>
+          <span class="sensor-limit-text" id="drawer-sensor-limits">—</span>
+        </div>
+        <canvas id="sensor-chart-canvas" width="340" height="118"></canvas>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Floating Edit / Pin Mode Bar -->
+  <div class="edit-bar" id="edit-bar">
+    <span class="edit-hint">✏️ 打点模式：点击新增 · 拖动调位 · 点击编辑</span>
+    <button class="btn btn-primary" id="btn-save-layout">💾 保存布局</button>
+    <button class="btn btn-outline" id="btn-export-json">📤 导出 JSON</button>
+    <button class="btn btn-outline" id="btn-import-json">📥 导入 JSON</button>
+    <input type="file" id="input-json-file" accept=".json,application/json" hidden />
+    <button class="btn btn-outline" id="btn-reset-default">↺ 恢复默认</button>
+    <button class="btn btn-danger" id="btn-exit-edit">退出</button>
+  </div>
+
+  <!-- Hover Tooltip -->
+  <div class="hover-tooltip" id="hover-tooltip"></div>
+
+  <!-- Toast Notifications -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Add / Edit Device Modal -->
+  <div class="modal-backdrop" id="device-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">新增电脑点位</h3>
+        <button class="panel-icon-btn" id="btn-modal-close">✕</button>
+      </div>
+      <form class="modal-form" id="device-form">
+        <input type="hidden" id="form-id" />
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="form-hostname">Hostname（设备名）*</label>
+            <input type="text" id="form-hostname" required placeholder="例如 FAB2-SEN-B04-02" />
+          </div>
+          <div class="form-field">
+            <label for="form-type">设备类型 *</label>
+            <select id="form-type">
+              <option value="opi">OPI 电脑（操作道终端）</option>
+              <option value="sensor">Sensor 电脑（柱位/Chase工控机）</option>
+              <option value="rack">货架电脑（Stocker/多层机架）</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="form-bay">所属 Bay 分区 *</label>
+            <select id="form-bay">
+              <option value="Bay-01">Bay-01 (光刻区)</option>
+              <option value="Bay-02">Bay-02 (刻蚀区)</option>
+              <option value="Bay-03">Bay-03 (薄膜区)</option>
+              <option value="Bay-04">Bay-04 (扩散区)</option>
+              <option value="Bay-05">Bay-05 (抛光区)</option>
+              <option value="Bay-06">Bay-06 (注入区)</option>
+              <option value="Bay-07">Bay-07 (量测区)</option>
+              <option value="Bay-08">Bay-08 (湿法区)</option>
+              <option value="Stocker">Stocker 货架区</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="form-layer">垂直层高（解决叠放遮挡）*</label>
+            <select id="form-layer">
+              <option value="1F">1F（下层 / 地面）</option>
+              <option value="2F">2F（中层货架 / 机柜）</option>
+              <option value="3F">3F（顶层货架 / 天车层）</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="form-ip">IP 地址</label>
+            <input type="text" id="form-ip" placeholder="10.68.14.205" />
+          </div>
+          <div class="form-field">
+            <label for="form-status">当前运行状态</label>
+            <select id="form-status">
+              <option value="online">正常在线</option>
+              <option value="warning">性能预警 (C盘/CPU高)</option>
+              <option value="alarm">Sensor 告警</option>
+              <option value="offline">离线断网</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="form-owner">负责人</label>
+            <input type="text" id="form-owner" placeholder="自动化课工程师" />
+          </div>
+          <div class="form-field">
+            <label for="form-uv">归一化坐标 (u, v)</label>
+            <input type="text" id="form-uv" readonly style="color:#7dd3fc;font-family:var(--font-mono);" />
+          </div>
+          <div class="form-field full">
+            <label for="form-location">现场位置指引（柱位 / 走廊 / 货架层位）*</label>
+            <input type="text" id="form-location" required placeholder="例如 Bay-04 东侧 C06 柱机柜下层" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger" id="btn-modal-delete" style="display:none;">🗑️ 删除点位</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" class="btn btn-outline" id="btn-modal-cancel">取消</button>
+            <button type="submit" class="btn btn-primary">✓ 保存点位</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Bottom Status & Legend Bar -->
+  <footer class="hud-bottom">
+    <div class="legend-group">
+      <span class="legend-item"><span class="dot dot-opi"></span>OPI 电脑</span>
+      <span class="legend-item"><span class="dot dot-sensor"></span>Sensor 电脑</span>
+      <span class="legend-item"><span class="dot dot-rack"></span>货架电脑 (支持 1F/2F/3F)</span>
+      <span style="opacity:0.35;">|</span>
+      <span class="legend-item"><span class="dot dot-online"></span>在线</span>
+      <span class="legend-item"><span class="dot dot-warning"></span>预警</span>
+      <span class="legend-item"><span class="dot dot-alarm"></span>告警 / 离线</span>
+      <span style="opacity:0.35;">|</span>
+      <span>操作：左键旋转 · 右键平移 · 滚轮缩放 · 点击设备查看遥测</span>
+    </div>
+    <div class="perf-telemetry">
+      <span id="telemetry-fps">60 FPS</span>
+      <span id="telemetry-tris">0 tris</span>
+      <span id="telemetry-map-mode">底图: 内置 Fab 平面图</span>
+    </div>
+  </footer>
+
+  <!-- Data preset (classic script, works both on HTTP & file://) -->
+  <script src="./data.js"></script>
+  <!-- Main Application -->
+  <script src="./app.js"></script>
+</body>
+</html>
